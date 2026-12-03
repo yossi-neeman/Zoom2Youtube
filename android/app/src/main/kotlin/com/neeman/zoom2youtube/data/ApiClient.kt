@@ -93,6 +93,8 @@ class ApiClient(private val prefs: Prefs) {
                 topic = o.optString("topic", ""),
                 startTime = o.optString("start_time", ""),
                 durationMin = o.optInt("duration", 0),
+                // JSON null reads as the string "null" with optString, hence the isNull check
+                videoUrl = if (o.isNull("video_url")) "" else o.optString("video_url", ""),
             )
         }
     }

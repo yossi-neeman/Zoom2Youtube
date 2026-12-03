@@ -2,7 +2,7 @@
 Application version information
 """
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 BUILD_DATE = "2026-10-29"
 # One-shot publish (Zoom download + YouTube upload as one job) and API-token access for cron
 

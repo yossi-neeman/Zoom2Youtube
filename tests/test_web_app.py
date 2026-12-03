@@ -508,6 +508,81 @@ class TestPublish(unittest.TestCase):
     def test_unknown_job_is_404(self):
         self.assertEqual(self.client.get('/api/publish/nope').status_code, 404)
 
+    def test_recordings_list_links_a_recording_after_it_is_published(self):
+        self._wait(self.client.post('/api/publish', json=self.BODY).get_json()['job']['id'])
+
+        with patch('web_app.ZoomRecordingDownloader', return_value=self.zoom):
+            rows = self.client.get('/api/recordings').get_json()['recordings']
+
+        by_id = {r['id']: r for r in rows}
+        self.assertEqual(by_id['new']['video_url'], 'https://www.youtube.com/watch?v=vid123')
+        self.assertTrue(by_id['new']['published'])
+        self.assertFalse(by_id['old']['published'])
+
+
+class TestRecordingsPublishedLink(unittest.TestCase):
+    """GET /api/recordings marks the recordings that are already on YouTube"""
+
+    MEETINGS = [
+        {'uuid': 'done', 'topic': 'Uploaded', 'start_time': '2024-01-14T10:00:00Z',
+         'recording_files': [{'file_type': 'MP4'}]},
+        {'uuid': 'todo', 'topic': 'Not uploaded', 'start_time': '2024-01-15T10:00:00Z',
+         'recording_files': [{'file_type': 'MP4'}]},
+    ]
+    URL = 'https://www.youtube.com/watch?v=vid123'
+
+    def setUp(self):
+        app.config['TESTING'] = True
+        self.client = app.test_client()
+        self.storage = FakeStorage()
+        zoom = Mock()
+        zoom.get_recordings.return_value = self.MEETINGS
+        for target in (
+            patch('web_app.storage', self.storage),
+            patch('web_app.ZoomRecordingDownloader', return_value=zoom),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def _published(self, record):
+        self.storage.files[web_app.PUBLISHED_KEY] = json.dumps(record)
+
+    def _rows(self):
+        resp = self.client.get('/api/recordings?days=7')
+        self.assertEqual(resp.status_code, 200)
+        return {r['id']: r for r in resp.get_json()['recordings']}
+
+    def test_uploaded_recording_carries_its_youtube_link(self):
+        self._published({'done': {'video_id': 'vid123', 'video_url': self.URL}})
+        row = self._rows()['done']
+        self.assertEqual((row['published'], row['video_url']), (True, self.URL))
+
+    def test_recording_that_was_not_uploaded_has_no_link(self):
+        self._published({'done': {'video_id': 'vid123', 'video_url': self.URL}})
+        row = self._rows()['todo']
+        self.assertEqual((row['published'], row['video_url']), (False, None))
+
+    def test_record_entry_without_a_link_counts_as_not_uploaded(self):
+        self._published({'done': {'video_id': 'vid123'}, 'todo': 'garbage'})
+        for row in self._rows().values():
+            self.assertEqual((row['published'], row['video_url']), (False, None))
+
+    def test_link_that_is_not_a_web_address_is_not_shown(self):
+        self._published({'done': {'video_url': 'javascript:alert(1)'}})
+        row = self._rows()['done']
+        self.assertEqual((row['published'], row['video_url']), (False, None))
+
+    def test_list_still_loads_when_the_record_cannot_be_read(self):
+        self.storage.files[web_app.PUBLISHED_KEY] = '{not json'
+        rows = self._rows()
+        self.assertEqual(len(rows), 2)
+        for row in rows.values():
+            self.assertEqual((row['published'], row['video_url']), (False, None))
+
+    def test_list_still_loads_when_the_record_is_not_a_map(self):
+        self._published(['done'])
+        self.assertFalse(self._rows()['done']['published'])
+
 
 class TestApiToken(unittest.TestCase):
     """Bearer-token access for scheduled jobs"""

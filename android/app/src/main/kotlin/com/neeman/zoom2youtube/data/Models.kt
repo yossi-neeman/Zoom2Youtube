@@ -5,6 +5,8 @@ data class Recording(
     val topic: String,
     val startTime: String,
     val durationMin: Int,
+    /** YouTube link when this recording was already published, else empty. */
+    val videoUrl: String = "",
 )
 
 data class Playlist(val id: String, val title: String, val itemCount: Int)

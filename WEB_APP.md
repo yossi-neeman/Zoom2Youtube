@@ -88,7 +88,7 @@ Simply access http://your-server-ip:5000 from your mobile browser!
 
 The web app exposes REST API endpoints:
 
-- `GET /api/recordings?days=5` - Get available recordings
+- `GET /api/recordings?days=5` - Get available recordings. Each one has `published` and `video_url` (the YouTube link, or `null`), so clients can show which recordings are already on YouTube
 - `POST /api/publish` - Download a recording and upload it to YouTube (background job, see below)
 - `GET /api/publish/<job_id>` - Progress of a publish job
 - `GET /api/playlists` - List YouTube playlists
