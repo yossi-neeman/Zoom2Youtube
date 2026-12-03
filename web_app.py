@@ -458,18 +458,22 @@ def get_recordings():
             to_date=to_date
         )
         
-        # Filter for MP4 files
+        # Filter for MP4 files, and mark the ones that are already on YouTube
+        links = _published_links()
         recordings_with_mp4 = []
         for meeting in recordings:
             recording_files = meeting.get('recording_files', [])
             has_mp4 = any(f.get('file_type') == 'MP4' for f in recording_files)
             if has_mp4:
+                video_url = links.get(meeting.get('uuid'))
                 recordings_with_mp4.append({
                     'id': meeting.get('uuid'),
                     'topic': meeting.get('topic'),
                     'start_time': meeting.get('start_time'),
                     'duration': meeting.get('duration'),
-                    'recording_count': meeting.get('recording_count')
+                    'recording_count': meeting.get('recording_count'),
+                    'published': video_url is not None,
+                    'video_url': video_url
                 })
         
         return jsonify({
@@ -921,6 +925,23 @@ def _load_published():
     except Exception as e:
         print(f"Warning: could not read {PUBLISHED_KEY}: {e}")
         return {}
+
+
+def _published_links():
+    """Recording uuid -> YouTube URL, for the recordings that were already published.
+
+    Never raises: the recordings list is still useful without the links.
+    """
+    published = _load_published()
+    if not isinstance(published, dict):
+        print(f"Warning: {PUBLISHED_KEY} is not a JSON object; ignoring it")
+        return {}
+    links = {}
+    for recording_uuid, info in published.items():
+        url = info.get('video_url') if isinstance(info, dict) else None
+        if isinstance(url, str) and url.startswith('https://'):  # it is rendered as a link
+            links[recording_uuid] = url
+    return links
 
 
 def _remember_published(recording_uuid, info):

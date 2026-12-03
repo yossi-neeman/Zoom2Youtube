@@ -120,6 +120,36 @@
             margin-bottom: 10px;
             cursor: pointer;
             transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .recording-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .recording-item p.on-youtube {
+            color: #28a745;
+            font-weight: 600;
+            margin-top: 4px;
+        }
+
+        .youtube-link {
+            flex-shrink: 0;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: #cc0000;
+            color: white;
+            font-size: 0.9rem;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+
+        .youtube-link:hover {
+            background: #a30000;
         }
 
         .recording-item:hover {
@@ -592,10 +622,18 @@
                     recordingsData = [...data.recordings].sort((a, b) => b.start_time.localeCompare(a.start_time));
                     container.innerHTML = recordingsData.map((rec, idx) => `
                         <div class="recording-item" onclick="selectRecording(${idx})">
-                            <h3>${esc(rec.topic)}</h3>
-                            <p>📅 ${esc(new Date(rec.start_time).toLocaleString())} • ⏱️ ${esc(rec.duration)} min</p>
+                            <div class="recording-info">
+                                <h3>${esc(rec.topic)}</h3>
+                                <p>📅 ${esc(new Date(rec.start_time).toLocaleString())} • ⏱️ ${esc(rec.duration)} min</p>
+                                ${rec.video_url ? '<p class="on-youtube">✅ Already on YouTube</p>' : ''}
+                            </div>
+                            ${rec.video_url ? `<a class="youtube-link" data-idx="${idx}" target="_blank" rel="noopener" title="Open the video on YouTube" onclick="event.stopPropagation()">▶ YouTube</a>` : ''}
                         </div>
                     `).join('');
+                    // Set as a property, not in the markup: esc() does not escape quotes
+                    container.querySelectorAll('a.youtube-link').forEach(a => {
+                        a.href = recordingsData[a.dataset.idx].video_url;
+                    });
                     const stillThere = recordingsData.findIndex(r => r.id === selectedRecording);
                     selectRecording(stillThere >= 0 ? stillThere : 0);
                 } else {

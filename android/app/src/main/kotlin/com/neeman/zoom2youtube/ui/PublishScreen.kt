@@ -276,7 +276,8 @@ private fun RecordingsSection(state: UiState, vm: AppViewModel) {
 @Composable
 private fun RecordingItem(rec: Recording, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
-    Column(
+    val context = LocalContext.current
+    Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
@@ -284,9 +285,37 @@ private fun RecordingItem(rec: Recording, selected: Boolean, onClick: () -> Unit
             .border(2.dp, if (selected) Purple1 else Hairline, shape)
             .clickable(onClick = onClick)
             .padding(15.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(rec.topic, color = InkDark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text("📅 ${formatTime(rec.startTime)}  ⏱ ${rec.durationMin} min", color = InkLight, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Column(Modifier.weight(1f)) {
+            Text(rec.topic, color = InkDark, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("📅 ${formatTime(rec.startTime)}  ⏱ ${rec.durationMin} min", color = InkLight, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            if (rec.videoUrl.isNotEmpty()) {
+                Text("✅ Already on YouTube", color = GreenBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        if (rec.videoUrl.isNotEmpty()) {
+            val pill = RoundedCornerShape(50)
+            // Its own click target, so opening the video does not select the row.
+            Text(
+                "▶ YouTube",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .clip(pill)
+                    .background(YouTubeRed)
+                    .clickable {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.videoUrl)))
+                        } catch (e: Exception) {
+                            // no app can open the link; nothing to do
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 
