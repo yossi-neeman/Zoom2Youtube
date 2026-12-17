@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -225,6 +227,25 @@ private fun PublishForm(state: UiState, vm: AppViewModel) {
 @Composable
 private fun RecordingsSection(state: UiState, vm: AppViewModel) {
     val enabled = !state.publishing
+    var pendingDelete by remember { mutableStateOf<Recording?>(null) }
+    pendingDelete?.let { rec ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete from Zoom?") },
+            text = {
+                Text(
+                    "${rec.topic}\n${formatTime(rec.startTime)}\n\n" +
+                        "It moves to Zoom's trash, where Zoom keeps it for 30 days. The YouTube video is not affected.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingDelete = null; vm.deleteRecording(rec) }) {
+                    Text("Delete", color = DeleteRed)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
+        )
+    }
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Zoom recording", color = InkDark, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -265,6 +286,11 @@ private fun RecordingsSection(state: UiState, vm: AppViewModel) {
                     RecordingItem(
                         rec, selected = rec.id == state.selected?.id,
                         onClick = { if (enabled) vm.select(rec) },
+                        deleting = state.deletingId == rec.id,
+                        // Only a recording that is already on YouTube may be deleted from Zoom.
+                        canDelete = enabled && rec.videoUrl.isNotEmpty() && state.deletingId == null,
+                        onDelete = { pendingDelete = rec },
+                        onDeleteBlocked = { vm.showMessage("Upload this recording to YouTube before deleting it from Zoom") },
                     )
                 }
             }
@@ -274,7 +300,15 @@ private fun RecordingsSection(state: UiState, vm: AppViewModel) {
 
 /** Web `.recording-item`. */
 @Composable
-private fun RecordingItem(rec: Recording, selected: Boolean, onClick: () -> Unit) {
+private fun RecordingItem(
+    rec: Recording,
+    selected: Boolean,
+    onClick: () -> Unit,
+    deleting: Boolean,
+    canDelete: Boolean,
+    onDelete: () -> Unit,
+    onDeleteBlocked: () -> Unit,
+) {
     val shape = RoundedCornerShape(8.dp)
     val context = LocalContext.current
     Row(
@@ -294,25 +328,43 @@ private fun RecordingItem(rec: Recording, selected: Boolean, onClick: () -> Unit
                 Text("✅ Already on YouTube", color = GreenBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        if (rec.videoUrl.isNotEmpty()) {
-            val pill = RoundedCornerShape(50)
-            // Its own click target, so opening the video does not select the row.
+        val pill = RoundedCornerShape(50)
+        // The buttons are their own click targets, so pressing one does not select the row.
+        Column(
+            Modifier.padding(start = 10.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (rec.videoUrl.isNotEmpty()) {
+                Text(
+                    "▶ YouTube",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(pill)
+                        .background(YouTubeRed)
+                        .clickable {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.videoUrl)))
+                            } catch (e: Exception) {
+                                // no app can open the link; nothing to do
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            // Shown on every row, but enabled only once the recording is on YouTube.
+            val tint = if (canDelete) DeleteRed else DisabledGrey
             Text(
-                "▶ YouTube",
-                color = Color.White,
+                if (deleting) "Deleting…" else "🗑 Delete",
+                color = tint,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .padding(start = 10.dp)
                     .clip(pill)
-                    .background(YouTubeRed)
-                    .clickable {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.videoUrl)))
-                        } catch (e: Exception) {
-                            // no app can open the link; nothing to do
-                        }
-                    }
+                    .border(1.dp, tint, pill)
+                    .clickable { if (canDelete) onDelete() else if (rec.videoUrl.isEmpty()) onDeleteBlocked() }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }

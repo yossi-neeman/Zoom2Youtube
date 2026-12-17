@@ -99,6 +99,11 @@ class ApiClient(private val prefs: Prefs) {
         }
     }
 
+    /** Moves a recording that is already on YouTube to Zoom's trash. */
+    suspend fun deleteRecording(recordingId: String, days: Int) {
+        json("/api/recordings/delete", JSONObject().put("recording_id", recordingId).put("days", days))
+    }
+
     suspend fun playlists(): List<Playlist> {
         val arr = json("/api/playlists").getJSONArray("playlists")
         return (0 until arr.length()).map {

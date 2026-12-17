@@ -18,7 +18,7 @@ from flask import Flask, render_template, request, jsonify, session, redirect, u
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
-from zoom_downloader import ZoomRecordingDownloader
+from zoom_downloader import ZoomApiError, ZoomRecordingDownloader
 from youtube_uploader import YouTubeUploader
 from zoom_to_youtube import create_thumbnail
 from version import get_full_version, VERSION
@@ -1089,6 +1089,54 @@ def publish_status(job_id):
     if view is None:
         return jsonify({'success': False, 'error': 'Unknown job (the server may have restarted)'}), 404
     return jsonify({'success': True, 'job': view})
+
+
+@app.route('/api/recordings/delete', methods=['POST'])
+@login_required
+def delete_zoom_recording():
+    """Move a Zoom recording to Zoom's trash (Zoom keeps it there for 30 days).
+
+    JSON body: recording_id (required; in the body because Zoom UUIDs can contain slashes);
+    days (how far back to look for it, default 30). Only a recording that is already on YouTube
+    can be deleted, and not while it is being published. Its YouTube link stays on record.
+    """
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        return _bad_request('JSON body required')
+    recording_id = data.get('recording_id')
+    if not isinstance(recording_id, str) or not recording_id.strip():
+        return _bad_request('recording_id is required')
+    try:
+        days = 30 if data.get('days') is None else int(data['days'])
+    except (TypeError, ValueError):
+        return _bad_request('days must be a number')
+    if not 1 <= days <= 30:
+        return _bad_request('days must be between 1 and 30')
+
+    if recording_id not in _published_links():
+        return jsonify({
+            'success': False,
+            'error': 'Upload this recording to YouTube before deleting it from Zoom'
+        }), 409
+    with _jobs_lock:
+        job = _jobs.get(_job_by_recording.get(recording_id))
+        if job and job['status'] in ('queued', 'downloading', 'uploading'):
+            return jsonify({
+                'success': False,
+                'error': 'This recording is being published right now; try again when it finishes'
+            }), 409
+
+    try:
+        zoom = _zoom_client()
+        meeting = _find_meeting(zoom, recording_id, days=days)
+        zoom.delete_recording(meeting.get('uuid'))
+    except (PipelineError, ZoomApiError) as e:
+        return jsonify({'success': False, 'error': str(e)}), e.status
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+    print(f"🗑️ Moved Zoom recording to trash: {meeting.get('topic')} ({meeting.get('start_time')})")
+    return jsonify({'success': True})
 
 
 @app.route('/api/thumbnail/preview', methods=['POST'])

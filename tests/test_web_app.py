@@ -584,6 +584,104 @@ class TestRecordingsPublishedLink(unittest.TestCase):
         self.assertFalse(self._rows()['done']['published'])
 
 
+class TestDeleteRecording(unittest.TestCase):
+    """POST /api/recordings/delete: move a recording that is on YouTube to Zoom's trash"""
+
+    MEETINGS = [
+        {'uuid': 'done', 'topic': 'Uploaded', 'start_time': '2024-01-14T10:00:00Z',
+         'recording_files': [{'file_type': 'MP4'}]},
+        {'uuid': 'todo', 'topic': 'Not uploaded', 'start_time': '2024-01-15T10:00:00Z',
+         'recording_files': [{'file_type': 'MP4'}]},
+    ]
+
+    def setUp(self):
+        app.config['TESTING'] = True
+        self.client = app.test_client()
+        web_app._jobs.clear()
+        web_app._job_by_recording.clear()
+        self.addCleanup(web_app._jobs.clear)
+        self.addCleanup(web_app._job_by_recording.clear)
+        self.storage = FakeStorage()
+        self.storage.files[web_app.PUBLISHED_KEY] = json.dumps(
+            {'done': {'video_id': 'vid123', 'video_url': 'https://www.youtube.com/watch?v=vid123'}})
+        self.zoom = Mock()
+        self.zoom.get_recordings.return_value = self.MEETINGS
+        for target in (
+            patch('web_app.storage', self.storage),
+            patch('web_app._zoom_client', return_value=self.zoom),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def _delete(self, body):
+        return self.client.post('/api/recordings/delete', json=body)
+
+    def test_uploaded_recording_is_moved_to_zoom_trash(self):
+        resp = self._delete({'recording_id': 'done'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.get_json()['success'])
+        self.zoom.delete_recording.assert_called_once_with('done')
+
+    def test_youtube_link_is_kept_after_the_delete(self):
+        self._delete({'recording_id': 'done'})
+        self.assertIn('done', json.loads(self.storage.files[web_app.PUBLISHED_KEY]))
+
+    def test_recording_that_is_not_on_youtube_is_refused(self):
+        resp = self._delete({'recording_id': 'todo'})
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn('YouTube', resp.get_json()['error'])
+        self.zoom.delete_recording.assert_not_called()
+
+    def test_recording_being_published_is_refused(self):
+        with web_app._jobs_lock:
+            web_app._new_job(self.MEETINGS[0]).update(status='uploading')
+        resp = self._delete({'recording_id': 'done'})
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn('being published', resp.get_json()['error'])
+        self.zoom.delete_recording.assert_not_called()
+
+    def test_finished_publish_does_not_block_the_delete(self):
+        with web_app._jobs_lock:
+            web_app._new_job(self.MEETINGS[0]).update(status='succeeded')
+        self.assertEqual(self._delete({'recording_id': 'done'}).status_code, 200)
+
+    def test_recording_missing_from_zoom_is_not_found(self):
+        self.storage.files[web_app.PUBLISHED_KEY] = json.dumps(
+            {'gone': {'video_url': 'https://www.youtube.com/watch?v=x'}})
+        resp = self._delete({'recording_id': 'gone'})
+        self.assertEqual((resp.status_code, resp.get_json()['error']), (404, 'Recording not found'))
+        self.zoom.delete_recording.assert_not_called()
+
+    def test_recording_id_is_required(self):
+        for body in ({}, {'recording_id': ''}, {'recording_id': '  '}, {'recording_id': 5}, ['done']):
+            self.assertEqual(self._delete(body).status_code, 400, body)
+        self.zoom.delete_recording.assert_not_called()
+
+    def test_days_must_be_in_range(self):
+        for days in (0, 31, 'x'):
+            self.assertEqual(self._delete({'recording_id': 'done', 'days': days}).status_code, 400, days)
+        self.zoom.delete_recording.assert_not_called()
+
+    def test_zoom_permission_error_is_passed_on(self):
+        self.zoom.delete_recording.side_effect = web_app.ZoomApiError(
+            'The Zoom app is not allowed to delete recordings.', 403)
+        resp = self._delete({'recording_id': 'done'})
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn('not allowed to delete recordings', resp.get_json()['error'])
+
+    def test_other_zoom_failure_is_reported(self):
+        self.zoom.delete_recording.side_effect = web_app.ZoomApiError('Zoom is having a bad day', 502)
+        resp = self._delete({'recording_id': 'done'})
+        self.assertEqual((resp.status_code, resp.get_json()['success']), (502, False))
+        self.assertIn('Zoom is having a bad day', resp.get_json()['error'])
+
+    def test_requires_login(self):
+        with patch.multiple('web_app', AUTH_ENABLED=True, API_TOKEN=''):
+            resp = self._delete({'recording_id': 'done'})
+        self.assertEqual(resp.status_code, 401)
+        self.zoom.delete_recording.assert_not_called()
+
+
 class TestApiToken(unittest.TestCase):
     """Bearer-token access for scheduled jobs"""
 
