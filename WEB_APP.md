@@ -88,6 +88,7 @@ Simply access http://your-server-ip:5000 from your mobile browser!
 
 The web app exposes REST API endpoints:
 
+- `GET /apk` - Download the Android app (login required). The server hands out the file at `credentials/zoom2youtube.apk` (or `APK_PATH`); copy a built APK there to publish it. 404 until one is there
 - `GET /api/recordings?days=5` - Get available recordings. Each one has `published` and `video_url` (the YouTube link, or `null`), so clients can show which recordings are already on YouTube
 - `POST /api/recordings/delete` - Move a recording to Zoom's trash (Zoom keeps it 30 days). JSON body: `recording_id` (required), `days` (how far back to look, default 30). Only a recording that is already on YouTube can be deleted, and not while it is being published. The Zoom Server-to-Server OAuth app needs the `cloud_recording:delete:meeting_recording:admin` scope; if it is missing, the error from this endpoint includes Zoom's own message naming the scope to add
 - `POST /api/publish` - Download a recording and upload it to YouTube (background job, see below)

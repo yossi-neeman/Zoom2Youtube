@@ -682,6 +682,44 @@ class TestDeleteRecording(unittest.TestCase):
         self.zoom.delete_recording.assert_not_called()
 
 
+class TestApkDownload(unittest.TestCase):
+    """GET /apk: download the Android app that was copied onto the server"""
+
+    def setUp(self):
+        app.config['TESTING'] = True
+        self.client = app.test_client()
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.apk = os.path.join(self.dir.name, 'zoom2youtube.apk')
+        patcher = patch('web_app.APK_PATH', self.apk)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_serves_the_apk_as_a_download(self):
+        with open(self.apk, 'wb') as f:
+            f.write(b'PK-fake-apk')
+        resp = self.client.get('/apk')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data, b'PK-fake-apk')
+        self.assertEqual(resp.mimetype, 'application/vnd.android.package-archive')
+        self.assertIn('attachment', resp.headers['Content-Disposition'])
+        self.assertIn('zoom2youtube.apk', resp.headers['Content-Disposition'])
+        resp.close()
+
+    def test_missing_apk_is_404(self):
+        resp = self.client.get('/apk')
+        self.assertEqual(resp.status_code, 404)
+        self.assertIn(b'not been published', resp.data)
+
+    def test_requires_login(self):
+        with open(self.apk, 'wb') as f:
+            f.write(b'PK-fake-apk')
+        with patch.multiple('web_app', AUTH_ENABLED=True, API_TOKEN=''):
+            resp = self.client.get('/apk')
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn('/login', resp.headers['Location'])
+
+
 class TestApiToken(unittest.TestCase):
     """Bearer-token access for scheduled jobs"""
 

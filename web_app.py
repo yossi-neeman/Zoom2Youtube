@@ -14,7 +14,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from pathlib import Path
 from functools import wraps
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, send_from_directory, flash, make_response, abort
+from flask import Flask, render_template, request, jsonify, session, redirect, url_for, send_from_directory, send_file, flash, make_response, abort
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
@@ -61,7 +61,8 @@ def after_request(response):
         response.headers['Content-Type'] = content_type + '; charset=utf-8'
     
     # Force response data to be UTF-8 encoded bytes
-    if hasattr(response, 'data'):
+    # (not for a streamed file such as /apk: reading .data of one raises)
+    if not response.direct_passthrough and hasattr(response, 'data'):
         if isinstance(response.data, str):
             response.data = response.data.encode('utf-8')
     
@@ -252,6 +253,8 @@ is_lambda = os.environ.get('AWS_LAMBDA_FUNCTION_NAME') is not None
 UPLOAD_FOLDER = '/tmp/recordings' if is_lambda else 'recordings'
 CREDENTIALS_FOLDER = '/tmp/credentials' if is_lambda else 'credentials'
 ALLOWED_EXTENSIONS = {'mp4', 'mov', 'avi'}
+# The Android app, copied onto the server by hand; GET /apk hands it out
+APK_PATH = os.environ.get('APK_PATH') or os.path.join(CREDENTIALS_FOLDER, 'zoom2youtube.apk')
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024 * 1024  # 5GB max
@@ -425,6 +428,16 @@ def index():
     username = session.get('username', 'User')
     return render_template('index.html', version=get_full_version(), username=username,
                            debug_enabled=DEBUG_ENDPOINTS_ENABLED)
+
+
+@app.route('/apk')
+@login_required
+def download_apk():
+    """Download the Android app"""
+    if not os.path.isfile(APK_PATH):
+        return 'The Android app has not been published to this server yet', 404
+    return send_file(os.path.abspath(APK_PATH), mimetype='application/vnd.android.package-archive',
+                     as_attachment=True, download_name='zoom2youtube.apk', max_age=0)
 
 
 @app.route('/api/recordings', methods=['GET'])
