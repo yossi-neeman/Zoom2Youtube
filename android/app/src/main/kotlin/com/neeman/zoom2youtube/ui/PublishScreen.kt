@@ -287,6 +287,7 @@ private fun RecordingsSection(state: UiState, vm: AppViewModel) {
                         rec, selected = rec.id == state.selected?.id,
                         onClick = { if (enabled) vm.select(rec) },
                         deleting = state.deletingId == rec.id,
+                        deleted = rec.id in state.deletedIds,
                         // Only a recording that is already on YouTube may be deleted from Zoom.
                         canDelete = enabled && rec.videoUrl.isNotEmpty() && state.deletingId == null,
                         onDelete = { pendingDelete = rec },
@@ -305,6 +306,7 @@ private fun RecordingItem(
     selected: Boolean,
     onClick: () -> Unit,
     deleting: Boolean,
+    deleted: Boolean,
     canDelete: Boolean,
     onDelete: () -> Unit,
     onDeleteBlocked: () -> Unit,
@@ -356,7 +358,13 @@ private fun RecordingItem(
             }
             // Shown on every row, but enabled only once the recording is on YouTube.
             val tint = if (canDelete) DeleteRed else DisabledGrey
-            Text(
+            if (deleted) Text(
+                "Deleted",
+                color = InkLight,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) else Text(
                 if (deleting) "Deleting…" else "🗑 Delete",
                 color = tint,
                 fontSize = 14.sp,
