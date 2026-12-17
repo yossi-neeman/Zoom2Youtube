@@ -152,6 +152,35 @@
             background: #a30000;
         }
 
+        .zoom-delete {
+            flex-shrink: 0;
+            padding: 8px 14px;
+            border-radius: 999px;
+            border: 1px solid #dc3545;
+            background: white;
+            color: #dc3545;
+            font-size: 0.9rem;
+            font-weight: 600;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+
+        .zoom-delete:hover:not(:disabled) {
+            background: #dc3545;
+            color: white;
+        }
+
+        .zoom-delete:disabled {
+            border-color: #ccc;
+            color: #aaa;
+            cursor: not-allowed;
+        }
+
+        .zoom-delete-off {
+            flex-shrink: 0;
+            cursor: not-allowed;
+        }
+
         .recording-item:hover {
             border-color: #667eea;
             background: #f8f9ff;
@@ -628,6 +657,9 @@
                                 ${rec.video_url ? '<p class="on-youtube">✅ Already on YouTube</p>' : ''}
                             </div>
                             ${rec.video_url ? `<a class="youtube-link" data-idx="${idx}" target="_blank" rel="noopener" title="Open the video on YouTube" onclick="event.stopPropagation()">▶ YouTube</a>` : ''}
+                            ${rec.video_url
+                                ? `<button type="button" class="zoom-delete" title="Move this recording to Zoom's trash" onclick="event.stopPropagation(); deleteZoomRecording(${idx}, this)">🗑️ Delete</button>`
+                                : `<span class="zoom-delete-off" title="Upload to YouTube first" onclick="event.stopPropagation()"><button type="button" class="zoom-delete" disabled>🗑️ Delete</button></span>`}
                         </div>
                     `).join('');
                     // Set as a property, not in the markup: esc() does not escape quotes
@@ -644,6 +676,39 @@
             } catch (error) {
                 showAlert('Error loading recordings: ' + esc(error.message), 'error');
                 container.innerHTML = '<p>Error loading recordings. Please try again.</p>';
+            }
+        }
+
+        // Move a recording that is already on YouTube to Zoom's trash
+        async function deleteZoomRecording(index, button) {
+            const rec = recordingsData[index];
+            if (!rec || !rec.video_url) return;
+            const when = new Date(rec.start_time).toLocaleString();
+            if (!confirm(`Delete this recording from Zoom?\n\n${rec.topic}\n${when}\n\n` +
+                         `It moves to Zoom's trash, where Zoom keeps it for 30 days. The YouTube video is not affected.`)) {
+                return;
+            }
+            button.disabled = true;
+            button.textContent = 'Deleting...';
+            try {
+                const response = await fetch('/api/recordings/delete', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        recording_id: rec.id,
+                        days: Number(document.getElementById('daysFilter').value)
+                    })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || `Server error (${response.status})`);
+                }
+                showAlert(`Moved "${esc(rec.topic)}" to Zoom's trash.`, 'success');
+                await loadRecordings();
+            } catch (error) {
+                showAlert('Could not delete the recording: ' + esc(error.message), 'error');
+                button.disabled = false;
+                button.textContent = '🗑️ Delete';
             }
         }
 

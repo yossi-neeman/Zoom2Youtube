@@ -8,6 +8,15 @@ import os
 import requests
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
+
+
+class ZoomApiError(Exception):
+    """A Zoom API call that failed, with the HTTP status to report to our own caller."""
+
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
 
 
 class ZoomRecordingDownloader:
@@ -98,6 +107,50 @@ class ZoomRecordingDownloader:
 
         print(f"✓ Found {len(all_recordings)} recording(s)")
         return all_recordings
+
+    def delete_recording(self, meeting_uuid):
+        """
+        Move all cloud recording files of one meeting to Zoom's trash.
+
+        Zoom keeps trashed recordings for 30 days, so this can be undone on Zoom's site.
+        Needs a recording delete scope on the Zoom app. Raises ZoomApiError on failure.
+
+        Args:
+            meeting_uuid: The meeting UUID, as returned in get_recordings
+        """
+        if not meeting_uuid:
+            raise ValueError('meeting_uuid is required')
+        if not self.access_token:
+            self.get_access_token()
+
+        # Zoom: a UUID that starts with "/" or contains "//" must be URL-encoded twice.
+        encoded = quote(meeting_uuid, safe='')
+        if meeting_uuid.startswith('/') or '//' in meeting_uuid:
+            encoded = quote(encoded, safe='')
+
+        response = requests.delete(
+            f"{self.base_url}/meetings/{encoded}/recordings",
+            headers={'Authorization': f'Bearer {self.access_token}'},
+            params={'action': 'trash'},
+            timeout=30,
+        )
+        if response.status_code in (200, 204):
+            print("✓ Moved the Zoom recording to the trash")
+            return
+
+        try:
+            detail = response.json().get('message') or response.text
+        except Exception:
+            detail = response.text
+        # Zoom reports a missing scope as "...does not contain scopes:[...]" and a missing
+        # user/role permission as "No permission."
+        if any(hint in str(detail).lower() for hint in ('scope', 'no permission')):
+            raise ZoomApiError(
+                'The Zoom app is not allowed to delete recordings. Add the recording delete '
+                f'scope to the Zoom Server-to-Server OAuth app. Zoom said: {detail}', 403)
+        if response.status_code == 404:
+            raise ZoomApiError(f'Zoom could not find this recording: {detail}', 404)
+        raise ZoomApiError(f'Zoom could not delete the recording: {detail}', 502)
 
     def download_recording(self, download_url, output_path, filename=None):
         """
