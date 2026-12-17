@@ -37,6 +37,8 @@ data class UiState(
     val selected: Recording? = null,
     /** Id of the recording being deleted from Zoom right now, if any. */
     val deletingId: String? = null,
+    /** Recordings deleted from Zoom since the list was last loaded; their rows stay, marked "Deleted". */
+    val deletedIds: Set<String> = emptySet(),
 
     // ... and what to publish it as
     val masechet: String = "",
@@ -170,7 +172,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val list = api.recordings(days).sortedByDescending { it.startTime }
                 _state.update { s ->
                     s.copy(
-                        recordings = list, recordingsLoading = false,
+                        recordings = list, recordingsLoading = false, deletedIds = emptySet(),
                         selected = s.selected?.takeIf { sel -> list.any { it.id == sel.id } } ?: list.firstOrNull(),
                     )
                 }
@@ -183,16 +185,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(recording: Recording) = _state.update { it.copy(selected = recording) }
 
-    /** Moves a recording that is already on YouTube to Zoom's trash, then reloads the list. */
+    /** Moves a recording that is already on YouTube to Zoom's trash; its row stays, marked "Deleted". */
     fun deleteRecording(recording: Recording) {
         val s = _state.value
-        if (recording.videoUrl.isEmpty() || s.deletingId != null || s.publishing) return
+        if (recording.videoUrl.isEmpty() || s.deletingId != null || s.publishing || recording.id in s.deletedIds) return
         _state.update { it.copy(deletingId = recording.id) }
         viewModelScope.launch {
             try {
                 api.deleteRecording(recording.id, s.days)
-                _state.update { it.copy(deletingId = null, message = "Moved \"${recording.topic}\" to Zoom's trash") }
-                loadRecordings()
+                _state.update {
+                    it.copy(deletingId = null, deletedIds = it.deletedIds + recording.id, message = "Moved \"${recording.topic}\" to Zoom's trash")
+                }
             } catch (e: ApiException) {
                 _state.update { it.copy(deletingId = null) }
                 if (handleAuthFailure(e)) return@launch

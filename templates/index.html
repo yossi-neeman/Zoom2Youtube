@@ -176,6 +176,15 @@
             cursor: not-allowed;
         }
 
+        .zoom-deleted {
+            flex-shrink: 0;
+            padding: 8px 14px;
+            color: #888;
+            font-size: 0.9rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
         .zoom-delete-off {
             flex-shrink: 0;
             cursor: not-allowed;
@@ -704,7 +713,12 @@
                     throw new Error(data.error || `Server error (${response.status})`);
                 }
                 showAlert(`Moved "${esc(rec.topic)}" to Zoom's trash.`, 'success');
-                await loadRecordings();
+                // Keep the row, with plain text where the button was; Zoom drops it on the next reload
+                const label = document.createElement('span');
+                label.className = 'zoom-deleted';
+                label.textContent = 'Deleted';
+                label.onclick = e => e.stopPropagation();
+                button.replaceWith(label);
             } catch (error) {
                 showAlert('Could not delete the recording: ' + esc(error.message), 'error');
                 button.disabled = false;
